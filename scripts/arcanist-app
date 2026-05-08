@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+COMPOSE_FILE="$ROOT_DIR/docker-compose.arcanist.yml"
+HOST_PORT="${ARCANIST_APP_HOST_PORT:-8080}"
+PROJECT_NAME="${COMPOSE_PROJECT_NAME:-arcanist-directus-$HOST_PORT}"
+
+export COMPOSE_PROJECT_NAME="$PROJECT_NAME"
+export PNPM_HOME="${PNPM_HOME:-/pnpm}"
+export PATH="$PNPM_HOME:$PATH"
+
+wait_for_url() {
+	local url="$1"
+	local timeout="${2:-240}"
+	local elapsed=0
+
+	until curl -fsS "$url" >/dev/null; do
+		if [ "$elapsed" -ge "$timeout" ]; then
+			echo "Timed out waiting for $url" >&2
+			return 1
+		fi
+
+		sleep 2
+		elapsed=$((elapsed + 2))
+	done
+}
+
+ensure_dependencies() {
+	cd "$ROOT_DIR"
+	corepack enable
+	corepack prepare
+	pnpm config set store-dir /pnpm/store
+
+	if [ ! -d node_modules/.pnpm ] || [ ! -f .arcanist-runtime/install-complete ]; then
+		pnpm install --frozen-lockfile
+		mkdir -p .arcanist-runtime
+		touch .arcanist-runtime/install-complete
+	fi
+
+	if [ ! -f .arcanist-runtime/build-complete ]; then
+		pnpm --recursive --if-present --filter './packages/**' --filter '@directus/sdk' build
+		touch .arcanist-runtime/build-complete
+	fi
+}
+
+bootstrap_directus() {
+	cd "$ROOT_DIR"
+	mkdir -p .arcanist-runtime
+
+	if [ ! -f .arcanist-runtime/database.sqlite ]; then
+		pnpm --filter @directus/api cli bootstrap
+	fi
+}
+
+seed_directus() {
+	node <<'NODE'
+const base = 'http://127.0.0.1:8055';
+
+async function request(path, options = {}) {
+	const response = await fetch(`${base}${path}`, {
+		...options,
+		headers: {
+			'content-type': 'application/json',
+			...(options.headers ?? {}),
+		},
+	});
+
+	if (!response.ok) {
+		const body = await response.text();
+		throw new Error(`${options.method ?? 'GET'} ${path} failed: ${response.status} ${body}`);
+	}
+
+	return response.json();
+}
+
+const login = await request('/auth/login', {
+	method: 'POST',
+	body: JSON.stringify({
+		email: process.env.ADMIN_EMAIL,
+		password: process.env.ADMIN_PASSWORD,
+	}),
+});
+
+const token = login.data.access_token;
+
+const existing = await fetch(`${base}/collections/post`, {
+	headers: { authorization: `Bearer ${token}` },
+});
+
+if (existing.status === 200) {
+	console.log('Seed collection already exists: post');
+	process.exit(0);
+}
+
+await request('/collections', {
+	method: 'POST',
+	headers: { authorization: `Bearer ${token}` },
+	body: JSON.stringify({
+		collection: 'post',
+		meta: {
+			icon: 'article',
+			note: 'Arcanist benchmark collection',
+		},
+		schema: {},
+		fields: [
+			{
+				field: 'title',
+				type: 'string',
+				meta: {
+					interface: 'input',
+				},
+				schema: {
+					is_nullable: true,
+				},
+			},
+		],
+	}),
+});
+
+console.log('Seeded collection: post');
+NODE
+}
+
+run_web() {
+	cd "$ROOT_DIR"
+	ensure_dependencies
+	bootstrap_directus
+
+	local api_pid=""
+	local app_pid=""
+	trap '[ -n "$api_pid" ] && kill "$api_pid" 2>/dev/null || true; [ -n "$app_pid" ] && kill "$app_pid" 2>/dev/null || true' EXIT
+
+	NODE_ENV=development SERVE_APP=false HOST=0.0.0.0 PORT=8055 \
+		pnpm --filter @directus/api exec tsx watch --ignore extensions --clear-screen=false src/start.ts &
+	api_pid=$!
+
+	wait_for_url "http://127.0.0.1:8055/server/health" 240
+	seed_directus
+
+	API_URL=http://127.0.0.1:8055 pnpm --filter @directus/app dev &
+	app_pid=$!
+
+	wait_for_url "http://127.0.0.1:8080/admin" 240
+	wait -n "$api_pid" "$app_pid"
+}
+
+case "${1:-start}" in
+	start)
+		cd "$ROOT_DIR"
+		docker compose -f "$COMPOSE_FILE" up -d web
+		wait_for_url "http://127.0.0.1:$HOST_PORT/admin" 1200
+		;;
+	stop)
+		cd "$ROOT_DIR"
+		docker compose -f "$COMPOSE_FILE" down --remove-orphans
+		;;
+	reset)
+		cd "$ROOT_DIR"
+		docker compose -f "$COMPOSE_FILE" down --remove-orphans --volumes
+		rm -rf .arcanist-runtime
+		;;
+	seed)
+		cd "$ROOT_DIR"
+		docker compose -f "$COMPOSE_FILE" exec -T web bash scripts/arcanist-app seed-local
+		;;
+	seed-local)
+		seed_directus
+		;;
+	web)
+		run_web
+		;;
+	*)
+		echo "Usage: $0 {start|stop|reset|seed|seed-local|web}" >&2
+		exit 2
+		;;
+esac

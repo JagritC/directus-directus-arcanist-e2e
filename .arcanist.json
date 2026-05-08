@@ -1,0 +1,27 @@
+{
+  "appRuntime": {
+    "kind": "web",
+    "runner": "docker",
+    "entry": {
+      "type": "compose",
+      "files": ["docker-compose.arcanist.yml"],
+      "service": "web"
+    },
+    "url": {
+      "hostPort": 8080,
+      "path": "/admin/settings/data-model"
+    },
+    "ready": {
+      "path": "/admin",
+      "timeoutSeconds": 1200
+    },
+    "open": {
+      "path": "/admin/settings/data-model"
+    },
+    "e2e": {
+      "testCommand": "pnpm --filter @directus/app test",
+      "seedCommand": "bash scripts/arcanist-app seed",
+      "resetCommand": "bash scripts/arcanist-app reset"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.arcanist
+    working_dir: /app
+    command: bash scripts/arcanist-app web
+    environment:
+      ADMIN_EMAIL: admin@example.com
+      ADMIN_PASSWORD: directus-benchmark-password
+      CI: "true"
+      DB_CLIENT: sqlite3
+      DB_FILENAME: /app/.arcanist-runtime/database.sqlite
+      KEY: directus-arcanist-benchmark-key
+      NODE_OPTIONS: --max-old-space-size=4096
+      PUBLIC_URL: http://127.0.0.1:8055
+      SECRET: directus-arcanist-benchmark-secret-minimum-32-chars
+      TELEMETRY: "false"
+    ports:
+      - "${ARCANIST_APP_HOST_PORT:-8080}:8080"
+    volumes:
+      - .:/app
+      - directus-node-modules:/app/node_modules
+      - directus-pnpm-store:/pnpm/store
+
+volumes:
+  directus-node-modules:
+  directus-pnpm-store:

@@ -8,6 +8,7 @@ node_modules/
 dist/
 coverage/
 .histoire/
+.arcanist-runtime/
 *.tsbuildinfo
 **/.vitepress/cache/
 **/.vitepress/.temp/
