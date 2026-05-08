@@ -70,12 +70,12 @@ const visibilityTree = computed(() => {
 			(collection) => (collection.meta?.group ?? null) === parent,
 		);
 
-		const normalizedSearch = search.value?.toLowerCase();
+		const normalizedSearch = search.value?.trim().toLowerCase();
 
 		return children.map((collection) => ({
 			collection: collection.collection,
 			visible: normalizedSearch ? collection.collection.toLowerCase().includes(normalizedSearch) : true,
-			search: search.value,
+			search: normalizedSearch || null,
 			children: makeTree(collection.collection),
 			findChild(collection: string) {
 				return findVisibilityChild(collection, this.children);
