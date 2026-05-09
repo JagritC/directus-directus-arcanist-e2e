@@ -56,6 +56,32 @@ describe('Component', () => {
 		expect(wrapper.find('input').attributes('disabled')).toBe('');
 	});
 
+	it('should trim the search value before emitting', async () => {
+		const wrapper = mount(SearchInput, {
+			props: {
+				modelValue: null,
+			},
+			global,
+		});
+
+		await wrapper.find('input').setValue(' test ');
+
+		expect(wrapper.emitted('update:modelValue')).toEqual([['test']]);
+	});
+
+	it('should emit null for whitespace-only search values', async () => {
+		const wrapper = mount(SearchInput, {
+			props: {
+				modelValue: null,
+			},
+			global,
+		});
+
+		await wrapper.find('input').setValue(' ');
+
+		expect(wrapper.emitted('update:modelValue')).toEqual([[null]]);
+	});
+
 	describe('focusout behavior', () => {
 		let wrapper: VueWrapper;
 		let search: DOMWrapper<Element>;
