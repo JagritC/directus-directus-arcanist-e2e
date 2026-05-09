@@ -133,7 +133,7 @@ function onFocusOut(event: FocusEvent) {
 
 function emitValue() {
 	if (!input.value) return;
-	const value = input.value?.value;
+	const value = input.value.value.trim() || null;
 	emit('update:modelValue', value);
 }
 </script>
